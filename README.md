@@ -47,6 +47,21 @@ kubectl apply -f local/ingresses.yaml   # not in git, see below
 
 Then verify before trusting anything: `argocd app diff crypto-bot` should be empty.
 
+## Database backups
+
+`postgres-backup` dumps every database at 03:30 into a folder named after the day, on the
+`postgres-backups` volume, and keeps two weeks. To put one database back to that night, on
+the node:
+
+```bash
+sudo sh -c 'cat /var/lib/rancher/k3s/storage/*_default_postgres-backups/2026-12-30/cryptobot.dump' |
+  kubectl -n default exec -i postgres-0 -- \
+  sh -c 'pg_restore -U "$POSTGRES_USER" -d cryptobot --clean --if-exists --single-transaction'
+```
+
+On an empty server, feed `roles.sql` to `psql` and create the database first. The dumps are
+on the same disk as the data, so copy them elsewhere to survive losing it.
+
 ## Not in git
 
 **The sealing key.** Secrets themselves now live in this repo as SealedSecrets —
@@ -55,8 +70,8 @@ can never be, is the key that decrypts them: a Secret in `kube-system` created b
 the sealed-secrets controller, exported by `scripts/backup-sealing-key.sh` and
 kept in a password manager.
 
-That single file is the whole disaster-recovery story. Repo plus key restores
-everything. Repo alone restores nothing.
+That single file is the whole disaster-recovery story, apart from the data in Postgres
+(see below). Repo plus key restores everything else. Repo alone restores nothing.
 
 Key renewal is disabled (`--key-renew-period=0`). The controller's default is a
 fresh key every 30 days with old keys retained, which quietly makes an off-box
