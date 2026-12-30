@@ -42,6 +42,10 @@ spec:
             - name: dump
               # The server's image, since pg_dump must not be older than the server.
               image: postgres:16
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
               envFrom:
                 - secretRef:
                     name: postgres-secret
@@ -69,7 +73,7 @@ spec:
                   rm -rf "/backups/$today"
                   mv "$new" "/backups/$today"
                   # Only reached after a good dump, so a run of failures never deletes the last one.
-                  find /backups -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+                  find /backups -mindepth 1 -maxdepth 1 -mtime +13 -exec rm -rf {} +
                   du -sh /backups/*
               volumeMounts:
                 - name: backups
