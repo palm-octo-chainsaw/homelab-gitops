@@ -25,6 +25,9 @@ spec:
             - name: dump
               # The server's image, since pg_dump must not be older than the server.
               image: postgres:16
+              # To write to the folder on the node, which belongs to root.
+              securityContext:
+                runAsUser: 0
               envFrom:
                 - secretRef:
                     name: postgres-secret
@@ -46,9 +49,9 @@ spec:
                   mkdir "$new"
                   pg_dumpall --globals-only > "$new/roles.sql"
                   databases=$(psql -d postgres -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate")
-                  for db in $databases; do
+                  while IFS= read -r db; do
                     pg_dump -Fc "$db" > "$new/$db.dump"
-                  done
+                  done <<< "$databases"
                   rm -rf "/backups/$today"
                   mv "$new" "/backups/$today"
                   # Only reached after a good dump, so a run of failures never deletes the last one.
