@@ -1,5 +1,19 @@
 # Nightly dump of every database, kept for two weeks. It lands on the node's own disk, next
 # to the data: that covers a dropped table or a bad migration, not a dead disk.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backups
+  namespace: default
+  annotations:
+    # local-path deletes the files along with the claim, so it has to outlive the app.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -21,13 +35,13 @@ spec:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999  # postgres
           containers:
             - name: dump
               # The server's image, since pg_dump must not be older than the server.
               image: postgres:16
-              # To write to the folder on the node, which belongs to root.
-              securityContext:
-                runAsUser: 0
               envFrom:
                 - secretRef:
                     name: postgres-secret
@@ -67,8 +81,6 @@ spec:
                 limits:
                   memory: 256Mi
           volumes:
-            # Not a PVC: local-path deletes the files along with the claim.
             - name: backups
-              hostPath:
-                path: /var/lib/postgres-backups
-                type: DirectoryOrCreate
+              persistentVolumeClaim:
+                claimName: postgres-backups

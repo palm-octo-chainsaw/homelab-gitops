@@ -49,11 +49,13 @@ Then verify before trusting anything: `argocd app diff crypto-bot` should be emp
 
 ## Database backups
 
-`postgres-backup` dumps every database at 03:30 into `/var/lib/postgres-backups/<date>` on
-the node and keeps two weeks. To put one database back to that night:
+`postgres-backup` dumps every database at 03:30 into a folder named after the day, on the
+`postgres-backups` volume, and keeps two weeks. To put one database back to that night, on
+the node:
 
 ```bash
-sudo cat /var/lib/postgres-backups/2026-12-30/cryptobot.dump | kubectl -n default exec -i postgres-0 -- \
+sudo sh -c 'cat /var/lib/rancher/k3s/storage/*_default_postgres-backups/2026-12-30/cryptobot.dump' |
+  kubectl -n default exec -i postgres-0 -- \
   sh -c 'pg_restore -U "$POSTGRES_USER" -d cryptobot --clean --if-exists --single-transaction'
 ```
 
