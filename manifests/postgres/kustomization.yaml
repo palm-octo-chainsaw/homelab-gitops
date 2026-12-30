@@ -8,4 +8,5 @@ namespace: default
 resources:
   - service.yaml
   - statefulset.yaml
+  - backup-cronjob.yaml
   - sealed/postgres-secret.sealed.yaml

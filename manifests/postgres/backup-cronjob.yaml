@@ -1,0 +1,71 @@
+# Nightly dump of every database, kept for two weeks. It lands on the node's own disk, next
+# to the data: that covers a dropped table or a bad migration, not a dead disk.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: default
+spec:
+  # After crypto-bot has traded the night's signal, which is posted around 02:00.
+  schedule: "30 3 * * *"
+  timeZone: Europe/Sofia
+  concurrencyPolicy: Forbid
+  # A node that was down at night catches up in the morning.
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: dump
+              # The server's image, since pg_dump must not be older than the server.
+              image: postgres:16
+              envFrom:
+                - secretRef:
+                    name: postgres-secret
+              env:
+                - name: PGHOST
+                  value: postgres
+              command:
+                - bash
+                - -euo
+                - pipefail
+                - -c
+                - |
+                  export PGUSER="$POSTGRES_USER" PGPASSWORD="$POSTGRES_PASSWORD"
+                  umask 077
+                  today=$(date +%F)
+                  # Gets its date once it is complete, so a dated folder always is.
+                  new=/backups/incomplete
+                  rm -rf "$new"
+                  mkdir "$new"
+                  pg_dumpall --globals-only > "$new/roles.sql"
+                  databases=$(psql -d postgres -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate")
+                  for db in $databases; do
+                    pg_dump -Fc "$db" > "$new/$db.dump"
+                  done
+                  rm -rf "/backups/$today"
+                  mv "$new" "/backups/$today"
+                  # Only reached after a good dump, so a run of failures never deletes the last one.
+                  find /backups -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+                  du -sh /backups/*
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          volumes:
+            # Not a PVC: local-path deletes the files along with the claim.
+            - name: backups
+              hostPath:
+                path: /var/lib/postgres-backups
+                type: DirectoryOrCreate
